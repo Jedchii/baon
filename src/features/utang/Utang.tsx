@@ -6,7 +6,8 @@ import { Amount } from '../../components/ui/Amount';
 import { ArtHands } from '../../components/ui/Art';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button, Chip, EmptyState, Field, MoneyField, Page, PageHeader, Segmented, Swatch, Toggle } from '../../components/ui/ui';
-import { createSplit, deleteUtang, payUtang, saveUtang } from '../../data/repos/plans';
+import { createSplit, deleteSplit, deleteUtang, payUtang, saveUtang } from '../../data/repos/plans';
+import { updateSettings } from '../../data/repos/setup';
 import { equalShares, knownPeople, splitRemainder, utangPaid, utangRemaining } from '../../domain/utang';
 import type { Split, Utang as UtangT } from '../../domain/types';
 import { daysBetween, fmtDate } from '../../lib/dates';
@@ -124,7 +125,7 @@ function UtangForm({ direction, onClose, existing }: { direction: 'owes_me' | 'i
         </div>
         <MoneyField label="Amount" value={amount} onChange={setAmount} error={err.amount} />
         <Field label="What for? (optional)" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="Pizza night" />
-        <Field label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <Field label="Date" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
         <Field label="Pay back by (optional)" type="date" value={due} onChange={(e) => setDue(e.target.value)} hint="With a date, it shows in the planner and calendar." />
       </div>
     </Sheet>
@@ -132,10 +133,10 @@ function UtangForm({ direction, onClose, existing }: { direction: 'owes_me' | 'i
 }
 
 function PaySheet({ u, onClose }: { u: UtangT; onClose: () => void }) {
-  const { data, today } = useData();
+  const { data, today, defaultWalletId } = useData();
   const rem = utangRemaining(u);
   const [amount, setAmount] = useState(centsToInput(rem));
-  const [walletId, setWalletId] = useState<string | null>(data.settings.lastUsedWalletId ?? null);
+  const [walletId, setWalletId] = useState<string | null>(defaultWalletId || null);
   const [date, setDate] = useState(today);
   const cents = parseMoneyInput(amount) ?? 0;
   const otherIn = data.categories.find((c) => c.type === 'income' && c.name === 'Other');
@@ -146,6 +147,9 @@ function PaySheet({ u, onClose }: { u: UtangT; onClose: () => void }) {
     await withUndo(cents >= rem ? `${u.person} is settled` : 'Payment saved', () => payUtang(u.id, Math.min(cents, rem), date, walletId, otherIn?.id, otherOut?.id));
   };
   const owesMe = u.direction === 'owes_me';
+  // A split that counts only my share: this is my own money coming back, not money in.
+  const billId = data.splits.find((s) => s.id === u.splitId)?.transactionId;
+  const shared = owesMe && data.transactions.some((t) => t.id === billId && t.notMine !== undefined);
   return (
     <Sheet
       open
@@ -166,24 +170,30 @@ function PaySheet({ u, onClose }: { u: UtangT; onClose: () => void }) {
           <p className="mb-2 px-1 text-[0.8125rem] font-semibold text-ink-2">{owesMe ? 'Where did the money go?' : 'Paid from'}</p>
           <WalletPicker value={walletId} onChange={setWalletId} allowNone />
           <p className="mt-2 px-1 text-[0.8125rem] text-ink-2">
-            {walletId ? (owesMe ? 'Logged as money in, so your balance goes up.' : 'Logged as an expense.') : 'Only marks it paid. Your balances stay the same.'}
+            {!walletId
+              ? 'Only marks it paid. Your balances stay the same.'
+              : shared
+                ? "Your balance goes up. It isn't counted as money in, since only your share was your spending."
+                : owesMe
+                  ? 'Logged as money in, so your balance goes up.'
+                  : 'Logged as an expense.'}
           </p>
         </div>
-        <Field label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <Field label="Date" type="date" value={date} onChange={(e) => e.target.value && setDate(e.target.value)} />
       </div>
     </Sheet>
   );
 }
 
 function SplitForm({ onClose }: { onClose: () => void }) {
-  const { data, today, activeWallets } = useData();
+  const { data, today, defaultWalletId } = useData();
   const toast = useUI((s) => s.toast);
   const people = knownPeople(data.utang);
   const [title, setTitle] = useState('');
   const [total, setTotal] = useState('');
   const [paidByMe, setPaidByMe] = useState(true);
   const [payer, setPayer] = useState('');
-  const [walletId, setWalletId] = useState<string | null>(data.settings.lastUsedWalletId ?? activeWallets[0]?.id ?? null);
+  const [walletId, setWalletId] = useState<string | null>(defaultWalletId || null);
   const [names, setNames] = useState<string[]>(['']);
   const nameRefs = useRef<Array<HTMLInputElement | null>>([]);
   const [method, setMethod] = useState<'equal' | 'custom'>('equal');
@@ -197,6 +207,7 @@ function SplitForm({ onClose }: { onClose: () => void }) {
   const shares = method === 'equal' ? eq : [parseMoneyInput(myShare) ?? 0, ...names.map((n, i) => (n.trim() ? parseMoneyInput(custom[i] ?? '') ?? 0 : null)).filter((x): x is number => x !== null)];
   const remainder = splitRemainder(t, shares);
   const food = data.categories.find((c) => c.type === 'expense' && c.name === 'Food');
+  const mineOnly = data.settings.splitMyShareOnly;
 
   const save = async () => {
     if (!title.trim()) return setErr('Give it a name, like "Samgyup Friday"');
@@ -216,7 +227,7 @@ function SplitForm({ onClose }: { onClose: () => void }) {
       people: [{ name: 'Me', share: shares[0], isMe: true }, ...others.map((n, i) => ({ name: n, share: shares[i + 1], isMe: false }))]
     };
     onClose();
-    const undo = await createSplit(split, payer.trim(), food?.id);
+    const undo = await createSplit(split, payer.trim(), food?.id, mineOnly);
     toast(paidByMe ? `Split saved. ${others.length} ${others.length === 1 ? 'person owes' : 'people owe'} you.` : `Split saved. You owe ${payer.trim()}.`, async () => {
       await undo();
       toast('Undone');
@@ -241,7 +252,14 @@ function SplitForm({ onClose }: { onClose: () => void }) {
           <div>
             <p className="mb-2 px-1 text-[0.8125rem] font-semibold text-ink-2">Paid from</p>
             <WalletPicker value={walletId} onChange={setWalletId} />
-            <p className="mt-2 px-1 text-[0.8125rem] text-ink-2">The full bill is logged as your spending. When friends pay you back, it counts as money in.</p>
+            <ul className="m-0 mt-3 list-none rounded-[20px] bg-surface px-4">
+              <Toggle
+                label="Count only my share as spending"
+                sub={mineOnly ? "Friends' shares are owed to you. Getting paid back isn't counted as money in." : 'The full bill is your spending. When friends pay you back, it counts as money in.'}
+                checked={mineOnly}
+                onChange={(v) => void updateSettings({ splitMyShareOnly: v })}
+              />
+            </ul>
           </div>
         ) : (
           <Field label="Who paid?" value={payer} onChange={(e) => setPayer(e.target.value)} placeholder="Paolo" autoComplete="off" />
@@ -464,7 +482,7 @@ export function Utang() {
             {splits.map((s) => (
               <li key={s.id} className="rounded-[20px] bg-surface p-4">
                 <div className="flex items-center justify-between gap-3">
-                  <div>
+                  <div className="min-w-0">
                     <p className="font-semibold">{s.title}</p>
                     <p className="text-[0.8125rem] text-ink-2">
                       {fmtDate(s.date, 'd MMM')}, {s.paidByMe ? 'you paid' : 'someone else paid'}, {s.people.length} people
@@ -474,13 +492,26 @@ export function Utang() {
                     <Amount value={s.total} />
                   </span>
                 </div>
-                <ul className="mt-2 flex flex-wrap gap-x-3 gap-y-1 text-[0.8125rem] text-ink-2">
-                  {s.people.map((p, i) => (
-                    <li key={i}>
-                      {p.isMe ? 'You' : p.name} <Amount value={p.share} />
-                    </li>
-                  ))}
-                </ul>
+                <div className="mt-2 flex items-end justify-between gap-3">
+                  <ul className="flex flex-wrap gap-x-3 gap-y-1 text-[0.8125rem] text-ink-2">
+                    {s.people.map((p, i) => (
+                      <li key={i}>
+                        {p.isMe ? 'You' : p.name} <Amount value={p.share} />
+                      </li>
+                    ))}
+                  </ul>
+                  <button
+                    type="button"
+                    aria-label={`Delete split ${s.title}`}
+                    onClick={() => {
+                      const paidBack = data.utang.some((u) => u.splitId === s.id && u.payments.some((x) => x.transactionId));
+                      void withUndo(paidBack ? 'Split deleted. Payments already logged stay in your history.' : 'Split deleted', () => deleteSplit(s.id));
+                    }}
+                    className="-mr-2 -mb-2 grid size-11 shrink-0 place-items-center rounded-xl text-ink-2"
+                  >
+                    <Trash2 size={18} aria-hidden="true" />
+                  </button>
+                </div>
               </li>
             ))}
           </ul>

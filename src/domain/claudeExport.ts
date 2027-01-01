@@ -93,7 +93,9 @@ export function buildClaudeExport(input: ClaudeExportInput, opts: ClaudeExportOp
   L.push(`- Safe to spend today, as Baon works it out: ${p(safe.safeToday)} (${p(safe.spentToday)} spent so far today)`);
   const interval = data.incomeProfile.usualInterval ? INTERVAL[data.incomeProfile.usualInterval] : 'unknown';
   L.push(
-    `- Money coming in lately: about ${p(income.perWeek)} a week${income.early ? ' (early estimate, little history)' : ''}${income.slowWeek ? ', and this week has been slow' : ''}. Usually arrives ${interval}.`
+    `- Money coming in lately: about ${p(income.perWeek)} a week${income.early ? ' (early estimate, little history)' : ''}${income.slowWeek ? ', and this week has been slow' : ''}. Usually arrives ${interval}.${
+      safe.late ? ' The next one looks late.' : safe.planned && data.incomeProfile.nextDate ? ` The next one is expected on ${d(data.incomeProfile.nextDate)}.` : ''
+    }`
   );
   if (plan.setAsidePerDay > 0) {
     L.push(
@@ -184,6 +186,9 @@ export function buildClaudeExport(input: ClaudeExportInput, opts: ClaudeExportOp
   L.push('');
   L.push(`## All transactions (${txs.length})`);
   L.push('Types: expense is money spent, income is money received, transfer moves money between my own wallets (only the fee is spending).');
+  if (txs.some((t) => t.notMine)) {
+    L.push('my_share_php is filled in for bills I split with friends: only that part is my spending. When a friend pays me back it is 0.00, because it is not new money in.');
+  }
   L.push('```csv');
   L.push(transactionsCsv(data, txs, opts.includeNotes));
   L.push('```');

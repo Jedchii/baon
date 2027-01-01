@@ -72,9 +72,22 @@ export function SafeSheet({ open, onClose }: { open: boolean; onClose: () => voi
           </Step>
         )}
         <Step n={++n}>
-          {s.days} {s.days === 1 ? 'day' : 'days'} until your {INTERVAL_WORD[interval]} allowance
-          {s.lastIncome ? `, last received ${fmtDate(s.lastIncome, 'EEE d MMM')}` : ''}.
-          {interval === 'irregular' && ' Based on how often money has come in lately.'}
+          {s.late ? (
+            <>
+              Your allowance looks late
+              {s.planned && data.incomeProfile.nextDate ? `, you expected it ${fmtDate(data.incomeProfile.nextDate, 'EEE d MMM')}` : s.lastIncome ? `, last received ${fmtDate(s.lastIncome, 'EEE d MMM')}` : ''}. Until you log it, your money is spread over {s.days} {s.days === 1 ? 'day' : 'days'} so it lasts.
+            </>
+          ) : s.planned && data.incomeProfile.nextDate ? (
+            <>
+              {s.days} {s.days === 1 ? 'day' : 'days'} until {fmtDate(data.incomeProfile.nextDate, 'EEE d MMM')}, the date you set for your next allowance.
+            </>
+          ) : (
+            <>
+              {s.days} {s.days === 1 ? 'day' : 'days'} until your {INTERVAL_WORD[interval]} allowance
+              {s.lastIncome ? `, last received ${fmtDate(s.lastIncome, 'EEE d MMM')}` : ''}.
+              {interval === 'irregular' && ' Based on how often money has come in lately.'}
+            </>
+          )}
         </Step>
         <Step n={++n} amount={s.safeToday} sign="=">
           <span className="font-semibold">Safe to spend today.</span> What's left, spread over {s.days} {s.days === 1 ? 'day' : 'days'} and rounded down.

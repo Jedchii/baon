@@ -42,8 +42,10 @@ const transaction = z.object({
   date,
   loanPaymentId: id.optional(),
   recurringId: id.optional(),
+  recurringDate: date.optional(),
   utangId: id.optional(),
   goalId: id.optional(),
+  notMine: cents.nonnegative().optional(),
   createdAt: z.string(),
   updatedAt: z.string()
 });
@@ -55,7 +57,8 @@ const installment = z.object({
   amount: cents,
   paidAt: date.optional(),
   paidTransactionId: id.optional(),
-  lateFeeApplied: cents.optional()
+  lateFeeApplied: cents.optional(),
+  paidAmount: cents.optional()
 });
 const loan = z.object({
   id,
@@ -199,7 +202,8 @@ export function parseBackup(text: string): { ok: true; preview: ImportPreview } 
 
 /**
  * Replace wipes everything and loads the backup.
- * Merge adds only records whose id is new, and folds the backup's For bills into the current one.
+ * Merge adds only records whose id is new, and folds the backup's For bills and
+ * same-named categories into the current ones.
  */
 export async function applyBackup(b: Backup, mode: 'replace' | 'merge'): Promise<void> {
   const d = b.data;
@@ -234,13 +238,19 @@ export async function applyBackup(b: Backup, mode: 'replace' | 'merge'): Promise
       if (fresh.length) await (table as unknown as { bulkAdd: (r: T[]) => Promise<unknown> }).bulkAdd(fresh);
     };
     await addNew(db.wallets, d.wallets.filter((w) => !(curPot && w.kind === 'bills_pot')));
-    await addNew(db.categories, d.categories);
+    const catKey = (c: { type: string; name: string }) => `${c.type}:${c.name.trim().toLowerCase()}`;
+    const mine = await db.categories.toArray();
+    const mineIds = new Set(mine.map((c) => c.id));
+    const mineByName = new Map(mine.map((c) => [catKey(c), c.id]));
+    const sameCat = new Map(d.categories.filter((c) => !mineIds.has(c.id) && mineByName.has(catKey(c))).map((c) => [c.id, mineByName.get(catKey(c)) as ID]));
+    const cat = <T extends ID | undefined>(cid: T) => (cid ? ((sameCat.get(cid) ?? cid) as T) : cid);
+    await addNew(db.categories, d.categories.filter((c) => !sameCat.has(c.id)));
     await addNew(
       db.transactions,
-      d.transactions.map((t) => ({ ...t, walletId: remap(t.walletId) as ID, toWalletId: remap(t.toWalletId) }))
+      d.transactions.map((t) => ({ ...t, walletId: remap(t.walletId) as ID, toWalletId: remap(t.toWalletId), categoryId: cat(t.categoryId) }))
     );
     await addNew(db.loans, d.loans);
-    await addNew(db.recurring, d.recurring.map((r) => ({ ...r, walletId: remap(r.walletId) as ID })));
+    await addNew(db.recurring, d.recurring.map((r) => ({ ...r, walletId: remap(r.walletId) as ID, categoryId: cat(r.categoryId) })));
     await addNew(db.recurringSkips, d.recurringSkips);
     await addNew(db.utang, d.utang);
     await addNew(db.splits, d.splits.map((s) => ({ ...s, paidFromWalletId: remap(s.paidFromWalletId) })));

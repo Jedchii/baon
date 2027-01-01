@@ -8,7 +8,7 @@ import { Button, Chip, Field, MoneyField, Page, PageHeader, Segmented } from '..
 import { saveLoan } from '../../data/repos/loans';
 import { buildSchedule, interestFromMonthlyRate, type LoanFrequency } from '../../domain/loans';
 import type { Loan, LoanInstallment } from '../../domain/types';
-import { addMonths, fmtDate, isLocalDate } from '../../lib/dates';
+import { addMonths, daysBetween, fmtDate, isLocalDate } from '../../lib/dates';
 import { newId } from '../../lib/ids';
 import { centsToInput, formatMoney, parseMoneyInput } from '../../lib/money';
 
@@ -36,7 +36,9 @@ export function LoanForm() {
   const [interest, setInterest] = useState(existing ? centsToInput(existing.interest) : '');
   const [rate, setRate] = useState('');
   const [count, setCount] = useState(existing ? String(existing.installments.length) : '3');
-  const [freq, setFreq] = useState<LoanFrequency>('monthly');
+  const [freq, setFreq] = useState<LoanFrequency>(
+    existing && existing.installments.length > 1 && daysBetween(existing.installments[0].dueDate, existing.installments[1].dueDate) === 14 ? 'biweekly' : 'monthly'
+  );
   const [firstDue, setFirstDue] = useState(existing?.installments[0]?.dueDate ?? addMonths(today, 1));
   const [feeKind, setFeeKind] = useState<'fixed' | 'percent'>(existing?.lateFee.kind ?? 'fixed');
   const [feeValue, setFeeValue] = useState(existing ? (existing.lateFee.kind === 'fixed' ? centsToInput(existing.lateFee.value) : String(existing.lateFee.value)) : '');
@@ -253,7 +255,7 @@ export function LoanForm() {
             />
           )}
         </div>
-        <Field label="Bought on" type="date" value={purchaseDate} onChange={(e) => setPurchaseDate(e.target.value)} />
+        <Field label="Bought on" type="date" value={purchaseDate} onChange={(e) => e.target.value && setPurchaseDate(e.target.value)} />
         <Field label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
       </section>
 

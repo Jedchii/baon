@@ -1,7 +1,13 @@
 import { addDays, addMonths, daysBetween, weekday } from '../lib/dates';
-import type { Centavos, LocalDate, Recurring, RecurringSkip, Transaction } from './types';
+import type { Centavos, LocalDate, Recurring, RecurringSkip, Transaction, Wallet } from './types';
 
 export const isDailyKind = (r: Recurring) => r.frequency === 'daily' || r.frequency === 'weekdays';
+
+/** The due date an entry covers, even if the entry itself was moved to another day. */
+export const occurrenceOf = (t: Transaction): LocalDate => t.recurringDate ?? t.date;
+
+/** Auto-log needs a wallet that is still in use. Otherwise the item asks first. */
+export const logsItself = (r: Recurring, wallets: Wallet[]) => r.autoLog && wallets.some((w) => w.id === r.walletId && !w.archived);
 
 /** Every date the item falls on between from and to (inclusive). */
 export function occurrences(r: Recurring, from: LocalDate, to: LocalDate): LocalDate[] {
@@ -61,7 +67,7 @@ export function dailyEssentialsOn(items: Recurring[], day: LocalDate): Centavos 
 }
 
 export function isLogged(r: Recurring, date: LocalDate, txs: Transaction[]): boolean {
-  return txs.some((t) => t.recurringId === r.id && t.date === date);
+  return txs.some((t) => t.recurringId === r.id && occurrenceOf(t) === date);
 }
 
 export interface PendingOccurrence {
@@ -80,7 +86,7 @@ export function dueOccurrences(
   today: LocalDate
 ): PendingOccurrence[] {
   const skipped = new Set(skips.map((s) => s.id));
-  const logged = new Set(txs.filter((t) => t.recurringId).map((t) => `${t.recurringId}:${t.date}`));
+  const logged = new Set(txs.filter((t) => t.recurringId).map((t) => `${t.recurringId}:${occurrenceOf(t)}`));
   const out: PendingOccurrence[] = [];
   for (const r of items) {
     if (!r.active || isDailyKind(r)) continue;

@@ -181,7 +181,9 @@ describe('income estimate', () => {
   it('counts days until the next allowance', () => {
     const inc = [tx({ type: 'income', amount: 1, walletId: 'cash', date: '2026-12-08' })];
     expect(daysUntilNextIncome(inc, 'weekly', '2026-12-10').days).toBe(5);
-    expect(daysUntilNextIncome(inc, 'weekly', '2026-12-20').days).toBe(1);
+    expect(daysUntilNextIncome(inc, 'weekly', '2026-12-14').days).toBe(1);
+    // Late: stretched over 3 days instead of freeing everything at once.
+    expect(daysUntilNextIncome(inc, 'weekly', '2026-12-20').days).toBe(3);
     expect(daysUntilNextIncome([], 'monthly', '2026-12-20').days).toBe(7);
   });
 });

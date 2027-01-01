@@ -11,8 +11,10 @@ import { Button, DateTile, Group, Page, Row, SectionHead, Swatch, TextLink } fro
 import { logOccurrence, skipOccurrence } from '../../data/repos/plans';
 import { toggleNoSpend, updateSettings } from '../../data/repos/setup';
 import type { Obligation } from '../../domain/planner';
-import { daysBetween, fmtDate, relativeDay } from '../../lib/dates';
+import { addDays, daysBetween, fmtDate, relativeDay } from '../../lib/dates';
 import { isIosSafari, isStandalone } from '../../lib/share';
+import { useOnce } from '../../lib/useOnce';
+import { saveBackup } from '../settings/saveBackup';
 import { TxRow } from '../shared/TxRow';
 
 function greeting() {
@@ -116,7 +118,7 @@ function SafeBlock() {
               <span className="mt-0.5 block font-display text-[2.125rem] leading-[1.1] font-extrabold tracking-[-0.02em]">
                 <Amount value={0} whole />
               </span>
-              <span className="block text-[0.8125rem]">Money is tight until your next allowance. Only essentials today.</span>
+              <span className="block text-[0.8125rem]">{s.late ? 'Your allowance looks late. Only essentials until it comes.' : 'Money is tight until your next allowance. Only essentials today.'}</span>
             </>
           ) : left >= 0 ? (
             <>
@@ -366,6 +368,30 @@ function DidYouPay() {
   );
 }
 
+function BackupReminder() {
+  const { d, today } = useData();
+  const once = useOnce();
+  if (!d.backup.due) return null;
+  return (
+    <section aria-labelledby="bk-h" className="rounded-[20px] border border-line bg-surface-2 p-4">
+      <h2 id="bk-h" className="text-[0.9375rem] font-semibold">
+        Save a backup
+      </h2>
+      <p className="mt-0.5 text-[0.875rem] text-ink-2">
+        {d.backup.never ? 'Your entries are only on this phone, with no copy yet.' : `Your last backup was ${d.backup.days} days ago.`} A copy in Files or a chat with yourself keeps them safe.
+      </p>
+      <div className="mt-3 flex gap-2">
+        <Button variant="plain" block onClick={() => updateSettings({ backupLaterUntil: addDays(today, 7) })}>
+          Later
+        </Button>
+        <Button block onClick={() => once(() => saveBackup('share', today))}>
+          Save a copy
+        </Button>
+      </div>
+    </section>
+  );
+}
+
 function UtangSummary() {
   const { d } = useData();
   if (!d.utang.owedToMe && !d.utang.iOwe) return null;
@@ -511,6 +537,7 @@ export function Home() {
       <DidYouPay />
       <UtangSummary />
       <TodayList />
+      <BackupReminder />
 
       <p className="flex flex-wrap items-center justify-center gap-x-2 text-ink-2">
         <Flame size={18} className="text-primary-text" aria-hidden="true" />

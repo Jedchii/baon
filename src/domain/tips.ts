@@ -1,5 +1,6 @@
 import { addDays, daysBetween, startOfMonth, startOfWeek } from '../lib/dates';
 import { formatMoney } from '../lib/money';
+import { spendingOf } from './balances';
 import type { IncomeEstimate } from './income';
 import type { PlanResult } from './planner';
 import { monthlyCost } from './recurring';
@@ -15,7 +16,11 @@ export interface Tip {
 const peso = (c: Centavos) => formatMoney(c, { whole: true });
 
 function expensesBetween(txs: Transaction[], from: LocalDate, to: LocalDate) {
-  return txs.filter((t) => t.type === 'expense' && t.date >= from && t.date <= to && !t.loanPaymentId);
+  // Tips talk about what the person spent, so a split bill counts only their share.
+  return txs
+    .filter((t) => t.type === 'expense' && t.date >= from && t.date <= to && !t.loanPaymentId)
+    .map((t) => (t.notMine ? { ...t, amount: spendingOf(t) } : t))
+    .filter((t) => t.amount > 0);
 }
 
 function hash(s: string): number {
@@ -28,6 +33,9 @@ export function weekKey(today: LocalDate, weekStartsOn: 0 | 1): string {
   return startOfWeek(today, weekStartsOn);
 }
 
+const NEEDS = /transport|school|bill|health|load/i;
+const MEAL = /lunch|breakfast|dinner|almusal|tanghalian|hapunan|ulam|silog|\bmeal|\brice\b|kanin|carinderia|karinderya|canteen/i;
+
 /** Every tip that applies right now, built from the person's own numbers. */
 export function allTips(data: AppData, today: LocalDate, plan: PlanResult, income: IncomeEstimate): Tip[] {
   const tips: Tip[] = [];
@@ -38,6 +46,8 @@ export function allTips(data: AppData, today: LocalDate, plan: PlanResult, incom
   const lastWeekSame = expensesBetween(data.transactions, lastWk, addDays(lastWk, elapsed));
   const catName = new Map(data.categories.map((c) => [c.id, c.name]));
   const goal = data.goals.find((g) => g.status === 'active');
+  /** Something the person could choose to cut: not fare, school, bills, health, or a regular cost. */
+  const optional = (t: Transaction) => !t.recurringId && !NEEDS.test(catName.get(t.categoryId ?? '') ?? '');
 
   // 1. Category growing fastest week on week.
   const sumBy = (list: Transaction[]) => {
@@ -66,12 +76,14 @@ export function allTips(data: AppData, today: LocalDate, plan: PlanResult, incom
     const save = Math.round((avg * 2) / 100) * 100;
     const action = /food/i.test(name)
       ? `Bringing baon twice this week saves about ${peso(save)}.`
-      : `Skipping two of those buys saves about ${peso(save)}.`;
+      : NEEDS.test(name)
+        ? 'If it was a one-time thing, no need to change anything.'
+        : `Skipping two of those buys saves about ${peso(save)}.`;
     tips.push({ id: 'cat_up', icon: 'trending-up', text: `${name} is up ${best.pct}% on last week (${peso(best.now)} so far). ${action}` });
   }
 
   // 2. Lots of small buys.
-  const small = thisWeek.filter((t) => t.amount < 6000);
+  const small = thisWeek.filter((t) => t.amount < 6000 && optional(t));
   if (small.length >= 5) {
     const total = small.reduce((s, t) => s + t.amount, 0);
     tips.push({
@@ -83,7 +95,7 @@ export function allTips(data: AppData, today: LocalDate, plan: PlanResult, incom
 
   // 3. The same thing again and again.
   const notes = new Map<string, { label: string; n: number; total: Centavos }>();
-  for (const t of thisWeek) {
+  for (const t of thisWeek.filter(optional)) {
     const label = (t.note ?? '').trim();
     if (label.length < 3) continue;
     const k = label.toLowerCase();
@@ -98,7 +110,7 @@ export function allTips(data: AppData, today: LocalDate, plan: PlanResult, incom
     tips.push({
       id: 'repeat',
       icon: 'repeat',
-      text: `${rep.label}, ${rep.n} times this week: ${peso(rep.total)}. Skipping two puts ${peso(half)} ${goal ? `toward ${goal.name}` : 'back in your pocket'}.`,
+      text: `${rep.label}, ${rep.n} times this week: ${peso(rep.total)}. ${MEAL.test(rep.label) ? 'Bringing baon for two of them' : 'Skipping two'} puts ${peso(half)} ${goal ? `toward ${goal.name}` : 'back in your pocket'}.`,
       action: goal ? { label: 'Open goals', to: '/goals' } : undefined
     });
   }
@@ -118,13 +130,17 @@ export function allTips(data: AppData, today: LocalDate, plan: PlanResult, incom
   // 5. Next loan payment and how ready it is.
   const nextLoan = plan.obligations.find((o) => o.kind === 'loan' && daysBetween(today, o.dueDate) <= 10 && o.ready < o.amount);
   if (nextLoan) {
-    const days = Math.max(1, daysBetween(today, nextLoan.dueDate));
+    const until = daysBetween(today, nextLoan.dueDate);
+    const days = Math.max(1, until);
     const pct = Math.round((nextLoan.ready / nextLoan.amount) * 100);
     const perDay = Math.ceil((nextLoan.amount - nextLoan.ready) / days / 100) * 100;
     tips.push({
       id: 'due',
       icon: 'lock',
-      text: `${nextLoan.title} is due in ${days} ${days === 1 ? 'day' : 'days'} and ${pct}% is set aside. ${peso(perDay)} a day covers it.`,
+      text:
+        until < 0
+          ? `${nextLoan.title} is ${-until} ${until === -1 ? 'day' : 'days'} late. ${peso(perDay)} more covers it. Paying soon keeps late fees from growing.`
+          : `${nextLoan.title} is due ${until === 0 ? 'today' : `in ${days} ${days === 1 ? 'day' : 'days'}`} and ${pct}% is set aside. ${until === 0 ? `${peso(perDay)} more` : `${peso(perDay)} a day`} covers it.`,
       action: { label: 'Open planner', to: '/planner' }
     });
   }
@@ -138,7 +154,7 @@ export function allTips(data: AppData, today: LocalDate, plan: PlanResult, incom
     tips.push({
       id: 'subs',
       icon: 'tv',
-      text: `${names} cost ${peso(monthly)} a month. That's ${days} days of what usually comes in. Pausing one you rarely use helps.`,
+      text: `${names} ${subs.length === 1 ? 'costs' : 'cost'} ${peso(monthly)} a month. That's ${days} days of what usually comes in. Pausing one you rarely use helps.`,
       action: { label: 'See recurring', to: '/recurring' }
     });
   }

@@ -1,4 +1,4 @@
-import type { Centavos, Goal, GoalMove, ID, Transaction, Wallet } from './types';
+import type { Centavos, Goal, GoalMove, ID, LocalDate, Transaction, Wallet } from './types';
 
 /** Effect of one transaction on each wallet it touches. */
 export function txEffects(tx: Transaction): Array<[ID, Centavos]> {
@@ -28,15 +28,15 @@ export function walletBalances(wallets: Wallet[], txs: Transaction[], upTo?: str
   return m;
 }
 
-/** How much spending a transaction counts for (expenses, plus transfer fees). */
+/** How much spending a transaction counts for: expenses without friends' shares, plus transfer fees. */
 export function spendingOf(tx: Transaction): Centavos {
-  if (tx.type === 'expense') return tx.amount;
+  if (tx.type === 'expense') return tx.amount - (tx.notMine ?? 0);
   if (tx.type === 'transfer') return tx.fee ?? 0;
   return 0;
 }
 
 export function incomeOf(tx: Transaction): Centavos {
-  return tx.type === 'income' ? tx.amount : 0;
+  return tx.type === 'income' ? tx.amount - (tx.notMine ?? 0) : 0;
 }
 
 /** Money set aside for each goal, and per wallet. Bought or archived goals reserve nothing. */
@@ -65,8 +65,9 @@ export interface Totals {
   spendable: Centavos;
 }
 
-export function computeTotals(wallets: Wallet[], txs: Transaction[], goals: Goal[], moves: GoalMove[]): Totals {
-  const balances = walletBalances(wallets, txs);
+/** Totals as of `upTo`. Entries dated later are left out until their day comes. */
+export function computeTotals(wallets: Wallet[], txs: Transaction[], goals: Goal[], moves: GoalMove[], upTo?: LocalDate): Totals {
+  const balances = walletBalances(wallets, txs, upTo);
   let total = 0;
   let cash = 0;
   let emoney = 0;
@@ -85,7 +86,9 @@ export function computeTotals(wallets: Wallet[], txs: Transaction[], goals: Goal
       billsPotId = w.id;
     }
   }
-  const goalReserve = goalReserves(goals, moves).total;
+  // Goal money in an archived wallet left the total with it, so it is not held back a second time.
+  const inUse = new Set(wallets.filter((w) => !w.archived).map((w) => w.id));
+  const goalReserve = goalReserves(goals, moves.filter((m) => inUse.has(m.walletId))).total;
   return {
     balances,
     total,

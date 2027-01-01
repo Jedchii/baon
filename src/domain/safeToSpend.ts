@@ -1,5 +1,6 @@
 import { addDays } from '../lib/dates';
-import { countedIncome, daysUntilNextIncome } from './income';
+import { spendingOf } from './balances';
+import { countedIncome, nextAllowance } from './income';
 import { dailyEssentialsOn, isDailyKind, upcomingOccurrences } from './recurring';
 import type { AppData, Centavos, ID, LocalDate, Transaction } from './types';
 
@@ -15,14 +16,8 @@ export function countsAgainstBudget(tx: Transaction, potId?: ID): boolean {
   return true;
 }
 
-export function budgetSpending(tx: Transaction): Centavos {
-  if (tx.type === 'expense') return tx.amount;
-  if (tx.type === 'transfer') return tx.fee ?? 0;
-  return 0;
-}
-
 export function countedSpendingOn(txs: Transaction[], day: LocalDate, potId?: ID): Centavos {
-  return txs.filter((t) => t.date === day && countsAgainstBudget(t, potId)).reduce((s, t) => s + budgetSpending(t), 0);
+  return txs.filter((t) => t.date === day && countsAgainstBudget(t, potId)).reduce((s, t) => s + spendingOf(t), 0);
 }
 
 export interface SafeResult {
@@ -35,6 +30,10 @@ export interface SafeResult {
   days: number;
   gap: number;
   lastIncome?: LocalDate;
+  /** The allowance was expected by now, so the money is stretched a little further. */
+  late: boolean;
+  /** The person set the next allowance date themselves. */
+  planned: boolean;
   upcomingRecurring: Centavos;
   goalAuto: Centavos;
   /** Daily costs like fare from today until the next allowance. */
@@ -58,7 +57,7 @@ export interface PlanInput {
 
 export function safeToSpend(data: AppData, today: LocalDate, spendable: Centavos, potId: ID | undefined, planIn: PlanInput): SafeResult {
   const income = countedIncome(data.transactions, data.categories);
-  const { days, gap, lastIncome } = daysUntilNextIncome(income, data.incomeProfile.usualInterval, today);
+  const { days, gap, lastIncome, late, planned } = nextAllowance(income, data.categories, data.incomeProfile, today);
   const spentToday = countedSpendingOn(data.transactions, today, potId);
   // Daily costs logged today (fare) are reserved below, so add them back like other spending today.
   const dailyIds = new Set(data.recurring.filter(isDailyKind).map((r) => r.id));
@@ -90,6 +89,8 @@ export function safeToSpend(data: AppData, today: LocalDate, spendable: Centavos
     days,
     gap,
     lastIncome,
+    late,
+    planned,
     upcomingRecurring,
     goalAuto,
     essentialsAhead,

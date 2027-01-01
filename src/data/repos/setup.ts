@@ -30,12 +30,16 @@ export async function saveWallet(w: Wallet): Promise<Undo> {
   };
 }
 
-/** A wallet with entries can only be archived; an unused one can be removed. */
+/** A wallet with entries, goal money or recurring costs can only be archived; an unused one can be removed. */
 export async function removeWallet(id: ID): Promise<{ archived: boolean; undo: Undo }> {
   const w = await db.wallets.get(id);
   if (!w) return { archived: false, undo: async () => {} };
   if (w.kind === 'bills_pot') throw new Error("For bills can't be removed");
-  const used = (await db.transactions.where('walletId').equals(id).count()) + (await db.transactions.where('toWalletId').equals(id).count());
+  const used =
+    (await db.transactions.where('walletId').equals(id).count()) +
+    (await db.transactions.where('toWalletId').equals(id).count()) +
+    (await db.goalMoves.where('walletId').equals(id).count()) +
+    (await db.recurring.filter((r) => r.walletId === id).count());
   if (used > 0) {
     await db.wallets.put({ ...w, archived: true });
     return { archived: true, undo: async () => void (await db.wallets.put(w)) };

@@ -46,18 +46,21 @@ export function Stats() {
   const [period, setPeriod] = useState<Period>('week');
   const [anchor, setAnchor] = useState(today);
   const ws = data.settings.weekStartsOn;
+  const hidden = data.settings.hideBalances;
   const r = periodRange(period, anchor, ws);
   const prev = comparisonRange(period, r, today, ws);
-  const now = totalsFor(data.transactions, r);
-  const before = totalsFor(data.transactions, prev);
-  const bars = useMemo(() => buckets(period, r, data.transactions, today), [period, r.from, r.to, data.transactions, today]);
-  const cats = spendingByCategory(data.transactions, r, data.categories);
+  // Entries dated ahead count once their day comes.
+  const txs = useMemo(() => data.transactions.filter((t) => t.date <= today), [data.transactions, today]);
+  const now = totalsFor(txs, r);
+  const before = totalsFor(txs, prev);
+  const bars = useMemo(() => buckets(period, r, txs, today), [period, r.from, r.to, txs, today]);
+  const cats = spendingByCategory(txs, r, data.categories);
   const catTotal = cats.reduce((s, c) => s + c.amount, 0);
   const top = cats.slice(0, 5);
   const rest = cats.slice(5).reduce((s, c) => s + c.amount, 0);
   const slices = [...top.map((c, i) => ({ value: c.amount, color: DONUT_COLORS[i] })), ...(rest ? [{ value: rest, color: DONUT_COLORS[5] }] : [])];
-  const series = useMemo(() => balanceSeries(activeWallets, data.transactions, r, today), [activeWallets, data.transactions, r.from, r.to, today]);
-  const big = biggestExpenses(data.transactions, r, 5);
+  const series = useMemo(() => balanceSeries(activeWallets, txs, r, today), [activeWallets, txs, r.from, r.to, today]);
+  const big = biggestExpenses(txs, r, 5);
   const isCurrent = today >= r.from && today <= r.to;
 
   return (
@@ -134,7 +137,7 @@ export function Stats() {
         {cats.length ? (
           <>
             <div className="flex items-center gap-4">
-              <Donut parts={slices} label={cats.map((c) => `${c.name} ${formatMoney(c.amount, { whole: true })}`).join(', ')} />
+              <Donut parts={slices} label={cats.map((c) => (hidden ? c.name : `${c.name} ${formatMoney(c.amount, { whole: true })}`)).join(', ')} />
               <div className="min-w-0">
                 <p className="text-[0.8125rem] text-ink-2">Most went to</p>
                 <p className="font-display text-[1.25rem] font-bold">{cats[0].name}</p>
@@ -179,7 +182,7 @@ export function Stats() {
         )}
         <LineChart
           points={series}
-          label={series.length ? `Balance went from ${formatMoney(series[0].total, { whole: true })} to ${formatMoney(series[series.length - 1].total, { whole: true })}` : 'No data'}
+          label={hidden ? 'Balance over time, amounts hidden' : series.length ? `Balance went from ${formatMoney(series[0].total, { whole: true })} to ${formatMoney(series[series.length - 1].total, { whole: true })}` : 'No data'}
         />
       </section>
 

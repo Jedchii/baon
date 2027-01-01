@@ -8,7 +8,7 @@ import { Icon } from '../../components/ui/Icon';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button, Chip, EmptyState, Field, MoneyField, Page, PageHeader, Select, Swatch, Toggle, Well } from '../../components/ui/ui';
 import { deleteRecurring, logOccurrence, saveRecurring, skipOccurrence } from '../../data/repos/plans';
-import { isDailyKind, monthlyCost } from '../../domain/recurring';
+import { isDailyKind, logsItself, monthlyCost } from '../../domain/recurring';
 import type { Frequency, Recurring as RecurringT, RecurringKind } from '../../domain/types';
 import { fmtDate } from '../../lib/dates';
 import { newId } from '../../lib/ids';
@@ -36,12 +36,12 @@ export function freqLabel(r: RecurringT) {
 }
 
 function RecurringForm({ existing, onClose }: { existing?: RecurringT; onClose: () => void }) {
-  const { data, today, activeWallets } = useData();
+  const { data, today, activeWallets, defaultWalletId } = useData();
   const expenseCats = data.categories.filter((c) => c.type === 'expense' && !c.archived);
   const [name, setName] = useState(existing?.name ?? '');
   const [kind, setKind] = useState<RecurringKind>(existing?.kind ?? 'subscription');
   const [amount, setAmount] = useState(existing ? centsToInput(existing.amount) : '');
-  const [walletId, setWalletId] = useState(existing?.walletId ?? data.settings.lastUsedWalletId ?? activeWallets[0]?.id);
+  const [walletId, setWalletId] = useState(activeWallets.some((w) => w.id === existing?.walletId) ? existing!.walletId : defaultWalletId);
   const guessCat = (k: RecurringKind) =>
     expenseCats.find((c) => (k === 'transport' ? /transport/i : k === 'load' ? /load/i : k === 'school' ? /school/i : /bill/i).test(c.name))?.id ?? expenseCats[0]?.id;
   const [categoryId, setCategoryId] = useState(existing?.categoryId ?? guessCat('subscription'));
@@ -127,7 +127,7 @@ function RecurringForm({ existing, onClose }: { existing?: RecurringT; onClose: 
         <MoneyField label="Amount each time" value={amount} onChange={setAmount} error={err.amount} />
         <Select label="How often" value={frequency} onChange={setFrequency} options={FREQ} />
         {frequency === 'custom_days' && <Field label="Every how many days?" inputMode="numeric" value={interval} onChange={(e) => setInterval(e.target.value.replace(/\D/g, ''))} />}
-        <Field label="Starting" type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} />
+        <Field label="Starting" type="date" value={startDate} onChange={(e) => e.target.value && setStartDate(e.target.value)} />
         <div>
           <p className="mb-2 px-1 text-[0.8125rem] font-semibold text-ink-2">Paid from</p>
           <div role="group" aria-label="Paid from" className="flex flex-wrap gap-2">
@@ -153,7 +153,7 @@ function RecurringForm({ existing, onClose }: { existing?: RecurringT; onClose: 
 }
 
 export function Recurring() {
-  const { data, d, today } = useData();
+  const { data, d, today, activeWallets } = useData();
   const [editing, setEditing] = useState<RecurringT | 'new' | null>(null);
   const items = data.recurring;
   const total = items.filter((r) => r.active).reduce((s, r) => s + monthlyCost(r), 0);
@@ -230,7 +230,15 @@ export function Recurring() {
                         <span className="block truncate font-semibold">{r.name}</span>
                         <span className="block truncate text-[0.8125rem] text-ink-2">
                           {freqLabel(r)}
-                          {!r.active ? ', paused' : isDailyKind(r) ? ', daily essential' : r.autoLog ? ', logs itself' : ', asks first'}
+                          {!r.active
+                            ? ', paused'
+                            : !activeWallets.some((w) => w.id === r.walletId)
+                              ? ', needs a new wallet'
+                              : isDailyKind(r)
+                                ? ', daily essential'
+                                : logsItself(r, data.wallets)
+                                  ? ', logs itself'
+                                  : ', asks first'}
                         </span>
                       </span>
                       <span className="num">

@@ -1,3 +1,4 @@
+import { incomeOf, spendingOf } from './balances';
 import type { AppData, Centavos, Transaction } from './types';
 
 const dec = (c: Centavos) => (c / 100).toFixed(2);
@@ -14,7 +15,7 @@ export function transactionsCsv(data: AppData, txs: Transaction[], includeNotes 
   const cat = new Map(data.categories.map((c) => [c.id, c.name]));
   const loanBy = new Map<string, string>();
   for (const l of data.loans) for (const i of l.installments) loanBy.set(i.id, `${l.provider} payment ${i.index}`);
-  const header = ['date', 'type', 'amount_php', 'category', 'wallet', 'to_wallet', 'fee_php', 'source', 'note', 'linked_to'];
+  const header = ['date', 'type', 'amount_php', 'category', 'wallet', 'to_wallet', 'fee_php', 'source', 'note', 'linked_to', 'my_share_php'];
   const rows = [...txs]
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.createdAt < b.createdAt ? -1 : 1))
     .map((t) => {
@@ -37,7 +38,9 @@ export function transactionsCsv(data: AppData, txs: Transaction[], includeNotes 
         t.fee ? dec(t.fee) : '',
         t.source ?? '',
         includeNotes ? t.note ?? '' : '',
-        link
+        link,
+        // Only for split bills: the part that counts as my spending or money in.
+        t.notMine ? dec(spendingOf(t) + incomeOf(t)) : ''
       ]
         .map(csvCell)
         .join(',');

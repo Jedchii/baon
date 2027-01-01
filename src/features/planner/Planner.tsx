@@ -11,15 +11,16 @@ import { updateSettings } from '../../data/repos/setup';
 import { addTransaction } from '../../data/repos/transactions';
 import { daysBetween, fmtDate } from '../../lib/dates';
 import { centsToInput, parseMoneyInput } from '../../lib/money';
+import { useOnce } from '../../lib/useOnce';
 import { obligationLink } from '../home/Home';
 
 export function MoveToBillsSheet({ open, onClose, suggested }: { open: boolean; onClose: () => void; suggested: number }) {
-  const { d, data, today, activeWallets } = useData();
+  const { d, today, activeWallets, defaultWalletId } = useData();
+  const once = useOnce();
   const toast = useUI((s) => s.toast);
   const potId = d.totals.billsPotId;
   const sources = activeWallets.filter((w) => w.kind !== 'bills_pot');
-  const richest = [...sources].sort((a, b) => (d.totals.balances.get(b.id) ?? 0) - (d.totals.balances.get(a.id) ?? 0))[0];
-  const [walletId, setWalletId] = useState(data.settings.lastUsedWalletId && sources.some((w) => w.id === data.settings.lastUsedWalletId) ? data.settings.lastUsedWalletId : richest?.id);
+  const [walletId, setWalletId] = useState(defaultWalletId);
   const [amount, setAmount] = useState(suggested > 0 ? centsToInput(suggested) : '');
   const [err, setErr] = useState('');
   if (!open || !potId) return null;
@@ -41,7 +42,7 @@ export function MoveToBillsSheet({ open, onClose, suggested }: { open: boolean; 
       onClose={onClose}
       title="Move to For bills"
       footer={
-        <Button block onClick={move}>
+        <Button block onClick={() => once(move)}>
           <span>
             Move <Amount value={cents} />
           </span>
@@ -286,7 +287,7 @@ export function Planner() {
         <p className="mt-2 px-1 text-[0.8125rem] text-ink-2">It always reaches at least the next loan due date.</p>
       </section>
 
-      <MoveToBillsSheet open={move} onClose={() => setMove(false)} suggested={suggested} />
+      {move && <MoveToBillsSheet open onClose={() => setMove(false)} suggested={suggested} />}
     </Page>
   );
 }

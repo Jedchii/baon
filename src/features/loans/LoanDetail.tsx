@@ -11,11 +11,13 @@ import { interestPaid, isOverdue, lateFeeFor, loanPaid, loanRemaining, loanStatu
 import type { Loan, LoanInstallment } from '../../domain/types';
 import { dueIn, fmtDate } from '../../lib/dates';
 import { centsToInput, parseMoneyInput } from '../../lib/money';
+import { useOnce } from '../../lib/useOnce';
 import { addToCalendar, loanEvents } from '../../reminders/calendar';
 import { LoanStatusTag, ProviderTile } from './Loans';
 
 export function PaySheet({ loan, inst, onClose }: { loan: Loan; inst: LoanInstallment; onClose: () => void }) {
-  const { data, d, today, activeWallets } = useData();
+  const { data, d, today, activeWallets, defaultWalletId } = useData();
+  const once = useOnce();
   const toast = useUI((s) => s.toast);
   const celebrate = useUI((s) => s.celebrate);
   const overdue = isOverdue(inst, today);
@@ -24,7 +26,7 @@ export function PaySheet({ loan, inst, onClose }: { loan: Loan; inst: LoanInstal
   const total = inst.amount + feeCents;
   const potId = d.totals.billsPotId;
   const potBal = potId ? d.totals.balances.get(potId) ?? 0 : 0;
-  const [walletId, setWalletId] = useState(potId && potBal >= total ? potId : data.settings.lastUsedWalletId ?? activeWallets[0]?.id);
+  const [walletId, setWalletId] = useState(potId && potBal >= total ? potId : defaultWalletId);
   const [date, setDate] = useState(today);
   const bills = data.categories.find((c) => c.type === 'expense' && /bill/i.test(c.name));
   const bal = d.totals.balances.get(walletId) ?? 0;
@@ -45,7 +47,7 @@ export function PaySheet({ loan, inst, onClose }: { loan: Loan; inst: LoanInstal
       onClose={onClose}
       title={`Pay ${loan.provider}`}
       footer={
-        <Button block onClick={pay}>
+        <Button block onClick={() => once(pay)}>
           <span>
             Mark as paid, <Amount value={total} />
           </span>
@@ -129,7 +131,7 @@ export function LoanDetail() {
           <LoanStatusTag status={status} />
         </div>
         <div className="mt-4">
-          <Progress value={(loanPaid(loan) / Math.max(1, loanTotal(loan))) * 100} label={`${paidN} of ${n} payments made`} />
+          <Progress value={status === 'paid' ? 100 : (loanPaid(loan) / Math.max(1, loanTotal(loan))) * 100} label={`${paidN} of ${n} payments made`} />
           <p className="mt-2 text-[0.8125rem] text-ink-2">
             {paidN} of {n} paid
           </p>
@@ -209,6 +211,10 @@ export function LoanDetail() {
                           <>
                             , with <Amount value={i.lateFeeApplied} /> late fee
                           </>
+                        ) : i.paidAmount !== undefined ? (
+                          <>
+                            , out of <Amount value={i.amount} />
+                          </>
                         ) : null}
                       </>
                     ) : od ? (
@@ -227,7 +233,7 @@ export function LoanDetail() {
                 </span>
                 <span className="flex flex-col items-end gap-1">
                   <span className={`num ${i.paidAt ? 'text-ink-2' : ''}`}>
-                    <Amount value={i.amount} />
+                    <Amount value={i.paidAmount ?? i.amount} />
                   </span>
                   {!i.paidAt && loan.status === 'active' && (
                     <button type="button" onClick={() => setPaying(i)} className="min-h-9 rounded-lg px-2 text-[0.875rem] font-semibold text-primary-text">

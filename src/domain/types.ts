@@ -43,8 +43,15 @@ export interface Transaction {
   date: LocalDate;
   loanPaymentId?: ID;
   recurringId?: ID;
+  /** The due date this entry covers. Stays put when the entry's own date is edited. */
+  recurringDate?: LocalDate;
   utangId?: ID;
   goalId?: ID;
+  /**
+   * The part that is not my own spending or income: friends' shares of a bill I paid,
+   * or a friend paying one back. The wallet still moves by the full amount.
+   */
+  notMine?: Centavos;
   createdAt: string;
   updatedAt: string;
 }
@@ -58,6 +65,8 @@ export interface LoanInstallment {
   paidAt?: LocalDate;
   paidTransactionId?: ID;
   lateFeeApplied?: Centavos;
+  /** What was really paid, when it was less than the amount due. */
+  paidAmount?: Centavos;
 }
 
 export interface Loan {
@@ -168,6 +177,9 @@ export type IncomeInterval = 'daily' | 'weekly' | 'biweekly' | 'monthly' | 'irre
 export interface IncomeProfile {
   typicalSources: string[];
   usualInterval?: IncomeInterval;
+  /** When the next allowance is expected, if known. */
+  nextDate?: LocalDate;
+  nextDateSetAt?: string;
 }
 
 export interface Badge {
@@ -189,6 +201,12 @@ export interface Settings {
   installTipSeen?: boolean;
   calendarHeatmap?: boolean;
   name?: string;
+  /** Splits I paid count only my share as spending. Applies to new splits. */
+  splitMyShareOnly: boolean;
+  /** Day of the last saved, shared or copied backup. */
+  lastBackupOn?: LocalDate;
+  /** Stay quiet about backups until this day. */
+  backupLaterUntil?: LocalDate;
 }
 
 /** Safe-to-spend as worked out on a day, kept so streaks can look back. */
@@ -213,6 +231,7 @@ export const DEFAULT_SETTINGS: Settings = {
   planningHorizonDays: 14,
   reminderLeadDays: 3,
   onboardingDone: false,
+  splitMyShareOnly: false,
   schemaVersion: 1
 };
 

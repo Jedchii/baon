@@ -11,6 +11,7 @@ import { deleteGoal, markGoalBought, moveGoalMoney, saveGoal } from '../../data/
 import type { Goal } from '../../domain/types';
 import { daysBetween, fmtDate } from '../../lib/dates';
 import { newId } from '../../lib/ids';
+import { useOnce } from '../../lib/useOnce';
 import { centsToInput, parseMoneyInput } from '../../lib/money';
 
 function GoalForm({ existing, onClose }: { existing?: Goal; onClose: () => void }) {
@@ -85,12 +86,13 @@ function GoalForm({ existing, onClose }: { existing?: Goal; onClose: () => void 
 }
 
 function MoneySheet({ goal, saved, onClose }: { goal: Goal; saved: number; onClose: () => void }) {
-  const { d, data, today, activeWallets } = useData();
+  const { d, today, activeWallets, defaultWalletId } = useData();
+  const once = useOnce();
   const celebrate = useUI((s) => s.celebrate);
   const toast = useUI((s) => s.toast);
   const [mode, setMode] = useState<'add' | 'take'>('add');
   const sources = activeWallets.filter((w) => w.kind !== 'bills_pot');
-  const [walletId, setWalletId] = useState(data.settings.lastUsedWalletId && sources.some((w) => w.id === data.settings.lastUsedWalletId) ? data.settings.lastUsedWalletId : sources[0]?.id);
+  const [walletId, setWalletId] = useState(defaultWalletId);
   const [amount, setAmount] = useState('');
   const cents = parseMoneyInput(amount) ?? 0;
   const reservedHere = d.reserves.byWallet.get(walletId ?? '') ?? 0;
@@ -112,7 +114,7 @@ function MoneySheet({ goal, saved, onClose }: { goal: Goal; saved: number; onClo
       onClose={onClose}
       title={goal.name}
       footer={
-        <Button block onClick={go} disabled={cents <= 0}>
+        <Button block onClick={() => once(go)} disabled={cents <= 0}>
           <span>
             {mode === 'add' ? 'Set aside' : 'Take back'} <Amount value={cents} />
           </span>
@@ -157,11 +159,13 @@ function MoneySheet({ goal, saved, onClose }: { goal: Goal; saved: number; onClo
 }
 
 function BoughtSheet({ goal, saved, onClose }: { goal: Goal; saved: number; onClose: () => void }) {
-  const { data, today, d } = useData();
+  const { data, today, d, activeWallets, defaultWalletId } = useData();
+  const once = useOnce();
   const toast = useUI((s) => s.toast);
   const byWallet = [...d.reserves.byWallet.entries()].filter(([, v]) => v > 0);
   const wallets = data.goalMoves.filter((m) => m.goalId === goal.id).map((m) => m.walletId);
-  const [walletId, setWalletId] = useState(wallets[wallets.length - 1] ?? byWallet[0]?.[0] ?? data.wallets[0]?.id);
+  const live = (id?: string) => (activeWallets.some((w) => w.id === id) ? id : undefined);
+  const [walletId, setWalletId] = useState(live(wallets[wallets.length - 1]) ?? live(byWallet[0]?.[0]) ?? defaultWalletId);
   const [amount, setAmount] = useState(centsToInput(saved || goal.target));
   const cat = data.categories.find((c) => c.type === 'expense' && c.name === 'Shopping');
   const go = async () => {
@@ -175,7 +179,7 @@ function BoughtSheet({ goal, saved, onClose }: { goal: Goal; saved: number; onCl
     });
   };
   return (
-    <Sheet open onClose={onClose} title="Mark as bought" footer={<Button block onClick={go}>Log the purchase</Button>}>
+    <Sheet open onClose={onClose} title="Mark as bought" footer={<Button block onClick={() => once(go)}>Log the purchase</Button>}>
       <div className="flex flex-col gap-4">
         <p className="text-ink-2">Logs the purchase as spending and releases the reserved money. The goal moves to your archive.</p>
         <MoneyField label="What it cost" value={amount} onChange={setAmount} />

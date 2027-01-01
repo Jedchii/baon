@@ -118,8 +118,10 @@ export function spendingByCategory(txs: Transaction[], r: Range, categories: Cat
   for (const t of txs) {
     if (!inRange(t, r)) continue;
     if (t.type === 'expense') {
+      const mine = spendingOf(t);
+      if (!mine) continue;
       const c = t.categoryId ? byId.get(t.categoryId) : undefined;
-      add(c ? c.id : 'none', c ? c.name : 'Uncategorised', t.amount);
+      add(c ? c.id : 'none', c ? c.name : 'Uncategorised', mine);
     } else if (t.type === 'transfer' && t.fee) {
       add('fees', 'Fees', t.fee);
     }
@@ -146,7 +148,7 @@ export function balanceSeries(wallets: Wallet[], txs: Transaction[], r: Range, t
 
 export function biggestExpenses(txs: Transaction[], r: Range, n = 5): Transaction[] {
   return txs
-    .filter((t) => t.type === 'expense' && inRange(t, r))
-    .sort((a, b) => b.amount - a.amount)
+    .filter((t) => t.type === 'expense' && inRange(t, r) && spendingOf(t) > 0)
+    .sort((a, b) => spendingOf(b) - spendingOf(a))
     .slice(0, n);
 }

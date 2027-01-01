@@ -18,8 +18,9 @@ function Heading({ children }: { children: string }) {
 }
 
 export function Settings() {
-  const { data } = useData();
+  const { data, d, today } = useData();
   const s = data.settings;
+  const nextDate = d.safe.planned ? data.incomeProfile.nextDate : undefined;
   const [newSource, setNewSource] = useState('');
   const [name, setName] = useState(s.name ?? '');
   const sources = data.incomeProfile.typicalSources;
@@ -66,6 +67,26 @@ export function Settings() {
             </Chip>
           ))}
         </div>
+        <div className="mt-4 flex items-end gap-2">
+          <Field
+            className="min-w-0 flex-1 [&>input]:bg-bg [&>label]:px-0"
+            label="Next allowance, if you know the date"
+            type="date"
+            min={today}
+            value={nextDate ?? ''}
+            onChange={(e) => updateIncomeProfile({ nextDate: e.target.value || undefined, nextDateSetAt: e.target.value ? new Date().toISOString() : undefined })}
+          />
+          {nextDate && (
+            <button
+              type="button"
+              onClick={() => updateIncomeProfile({ nextDate: undefined, nextDateSetAt: undefined })}
+              className="min-h-12 shrink-0 rounded-xl px-3 font-semibold text-primary-text"
+            >
+              Clear
+            </button>
+          )}
+        </div>
+        <p className="mt-1.5 text-[0.8125rem] text-ink-2">Safe to spend stretches your money until that day. It clears itself once you log the allowance.</p>
         <p className="mt-4 mb-2 text-[0.8125rem] font-semibold text-ink-2">Usual sources (quick picks when you log money in)</p>
         <div className="flex flex-wrap gap-2">
           {sources.map((src) => (
@@ -147,7 +168,7 @@ export function Settings() {
       </Group>
 
       <p className="px-1 pt-2 text-center text-[0.8125rem] text-ink-3">
-        Baon 1.0. Everything stays on this phone. Nothing is sent anywhere unless you share it.
+        Baon 1.1. Everything stays on this phone. Nothing is sent anywhere unless you share it.
       </p>
     </Page>
   );

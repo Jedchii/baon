@@ -4,10 +4,13 @@ import { useData } from '../../app/data';
 import { useUI } from '../../app/store';
 import { Sheet } from '../../components/ui/Sheet';
 import { Button, Field, Page, PageHeader, Segmented } from '../../components/ui/ui';
-import { applyBackup, backupFileName, deleteAllData, exportBackup, parseBackup, type ImportPreview } from '../../data/backup';
+import { applyBackup, deleteAllData, parseBackup, type ImportPreview } from '../../data/backup';
+import { updateSettings } from '../../data/repos/setup';
 import { transactionsCsv } from '../../domain/csv';
-import { fmtDate } from '../../lib/dates';
-import { copyText, download, shareOrDownload } from '../../lib/share';
+import { fmtDate, relativeDay, toLocalDate } from '../../lib/dates';
+import { shareOrDownload } from '../../lib/share';
+import { useOnce } from '../../lib/useOnce';
+import { saveBackup } from './saveBackup';
 
 function Card({ title, body, children }: { title: string; body: string; children: React.ReactNode }) {
   return (
@@ -22,6 +25,8 @@ function Card({ title, body, children }: { title: string; body: string; children
 export function DataSettings() {
   const { data, today } = useData();
   const toast = useUI((s) => s.toast);
+  const once = useOnce();
+  const last = data.settings.lastBackupOn;
   const fileRef = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<ImportPreview | null>(null);
   const [mode, setMode] = useState<'replace' | 'merge'>('merge');
@@ -39,23 +44,19 @@ export function DataSettings() {
     }
     setImportErr('');
     setPaste(false);
+    // A phone with nothing logged yet wants the whole backup, not a merge with the starter wallets.
+    setMode(data.transactions.length ? 'merge' : 'replace');
     setPreview(r.preview);
   };
 
-  const doExport = async (how: 'share' | 'download' | 'copy') => {
-    const json = await exportBackup();
-    if (how === 'copy') {
-      const ok = await copyText(json);
-      toast(ok ? 'Backup copied. Paste it in Notes or send it to yourself.' : "Couldn't copy. Try Share instead.");
-      return;
-    }
-    if (how === 'share') {
-      const r = await shareOrDownload(json, backupFileName(today), 'application/json');
-      if (r !== 'cancelled') toast(r === 'shared' ? 'Backup ready' : 'Backup downloaded');
-      return;
-    }
-    download(json, backupFileName(today), 'application/json');
-    toast('Backup downloaded');
+  const doExport = (how: 'share' | 'download' | 'copy') => once(() => saveBackup(how, today));
+
+  const restore = async () => {
+    if (!preview) return;
+    await applyBackup(preview.backup, mode);
+    if (mode === 'replace') await updateSettings({ lastBackupOn: toLocalDate(new Date(preview.exportedAt)) });
+    setPreview(null);
+    toast(mode === 'replace' ? 'Backup restored' : 'Backup merged');
   };
 
   const csv = async () => {
@@ -83,6 +84,7 @@ export function DataSettings() {
             Download
           </Button>
         </div>
+        <p className="px-1 text-[0.8125rem] text-ink-2">{last ? `Last backup: ${relativeDay(last, today)}` : 'No backup yet'}</p>
       </Card>
 
       <Card title="Restore" body="Load a Baon backup file. You'll see what's inside before anything changes.">
@@ -149,12 +151,7 @@ export function DataSettings() {
           <Button
             block
             variant={mode === 'replace' ? 'danger' : 'ink'}
-            onClick={async () => {
-              if (!preview) return;
-              await applyBackup(preview.backup, mode);
-              setPreview(null);
-              toast(mode === 'replace' ? 'Backup restored' : 'Backup merged');
-            }}
+            onClick={() => once(restore)}
           >
             {mode === 'replace' ? 'Replace everything' : 'Add what is missing'}
           </Button>
@@ -162,7 +159,7 @@ export function DataSettings() {
       >
         {preview && (
           <div className="flex flex-col gap-4">
-            <p className="text-ink-2">Made {fmtDate(preview.exportedAt.slice(0, 10), 'd MMMM yyyy')}.</p>
+            <p className="text-ink-2">Made {fmtDate(toLocalDate(new Date(preview.exportedAt)), 'd MMMM yyyy')}.</p>
             <ul className="m-0 grid list-none grid-cols-2 gap-2">
               {[
                 ['Entries', preview.counts.transactions],

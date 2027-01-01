@@ -32,24 +32,25 @@ function ChipRow({ children, label }: { children: React.ReactNode; label: string
 }
 
 export function QuickLog({ preset }: { preset: QuickLogPreset }) {
-  const { data, today, activeWallets, wallet, d } = useData();
+  const { data, today, activeWallets, defaultWalletId, wallet, d } = useData();
   const close = useUI((s) => s.closeQuickLog);
   const toast = useUI((s) => s.toast);
   const fmt = useMoney();
   const editing = preset.editId ? data.transactions.find((t) => t.id === preset.editId) : undefined;
-  const linked = editing && (editing.loanPaymentId || editing.utangId || editing.recurringId || editing.goalId);
+  const split = editing && data.splits.find((s) => s.transactionId === editing.id);
+  const linked = editing && (split || editing.loanPaymentId || editing.utangId || editing.recurringId || editing.goalId);
 
   const potId = d.totals.billsPotId;
   const spendWallets = activeWallets;
-  const lastWallet = data.settings.lastUsedWalletId && wallet(data.settings.lastUsedWalletId)?.archived === false ? data.settings.lastUsedWalletId : undefined;
-  const firstNonPot = activeWallets.find((w) => w.kind !== 'bills_pot')?.id ?? activeWallets[0]?.id;
+  const allowanceId = data.categories.find((c) => c.type === 'income' && !c.archived && /allowance/i.test(c.name))?.id;
+  const hidden = data.settings.hideBalances;
 
   const [type, setType] = useState<TxType>(editing?.type ?? preset.type ?? data.settings.lastLogType ?? 'expense');
   const [amount, setAmount] = useState(editing ? centsToInput(editing.amount) : preset.amount ? centsToInput(preset.amount) : '');
-  const [categoryId, setCategoryId] = useState<string | undefined>(editing?.categoryId ?? preset.categoryId);
-  const [walletId, setWalletId] = useState<string>(editing?.walletId ?? preset.walletId ?? lastWallet ?? firstNonPot);
+  const [categoryId, setCategoryId] = useState<string | undefined>(editing ? editing.categoryId : preset.categoryId ?? (type === 'income' ? allowanceId : undefined));
+  const [walletId, setWalletId] = useState<string>(editing?.walletId ?? preset.walletId ?? defaultWalletId);
   const [toWalletId, setToWalletId] = useState<string | undefined>(
-    editing?.toWalletId ?? preset.toWalletId ?? activeWallets.find((w) => w.kind === 'emoney' && w.id !== (preset.walletId ?? lastWallet ?? firstNonPot))?.id
+    editing?.toWalletId ?? preset.toWalletId ?? activeWallets.find((w) => w.kind === 'emoney' && w.id !== (preset.walletId ?? defaultWalletId))?.id
   );
   const [fee, setFee] = useState(editing?.fee ? centsToInput(editing.fee) : '');
   const [source, setSource] = useState(editing?.source ?? '');
@@ -89,11 +90,7 @@ export function QuickLog({ preset }: { preset: QuickLogPreset }) {
     setConfirmNeg(null);
     setError(null);
     const cur = data.categories.find((c) => c.id === categoryId);
-    if (cur && cur.type !== (t === 'income' ? 'income' : 'expense')) setCategoryId(undefined);
-    if (t === 'income' && !categoryId) {
-      const allowance = data.categories.find((c) => c.type === 'income' && !c.archived && /allowance/i.test(c.name));
-      setCategoryId(allowance?.id);
-    }
+    if (t !== 'transfer' && cur?.type !== t) setCategoryId(t === 'income' ? allowanceId : undefined);
   };
 
   const canSave =
@@ -126,13 +123,15 @@ export function QuickLog({ preset }: { preset: QuickLogPreset }) {
       const back = editing && editing.walletId === walletId && editing.type !== 'income' ? editing.amount + (editing.fee ?? 0) : 0;
       const after = before + back - cents - (type === 'transfer' ? feeCents : 0);
       if (after < 0 && wallet(walletId)) {
-        setConfirmNeg(`This makes ${wallet(walletId)!.name} ${formatMoney(after)}. Save anyway?`);
+        setConfirmNeg(hidden ? `This takes ${wallet(walletId)!.name} below zero. Save anyway?` : `This makes ${wallet(walletId)!.name} ${formatMoney(after)}. Save anyway?`);
         return;
       }
     }
     setSaving(true);
     try {
-      const label = type === 'expense' ? `Saved ${fmt(cents)}${categoryId ? ` for ${data.categories.find((c) => c.id === categoryId)?.name}` : ''}` : type === 'income' ? `Added ${fmt(cents)}` : `Moved ${fmt(cents)}`;
+      const money = hidden ? '' : ` ${fmt(cents)}`;
+      const forWhat = categoryId ? ` for ${data.categories.find((c) => c.id === categoryId)?.name}` : '';
+      const label = type === 'expense' ? `Saved${money}${forWhat}` : type === 'income' ? `Added${money}` : `Moved${money}`;
       if (editing) {
         const undo = await updateTransaction(editing.id, input());
         toast('Changes saved', async () => {
@@ -146,7 +145,7 @@ export function QuickLog({ preset }: { preset: QuickLogPreset }) {
           toast('Undone');
         });
       }
-      if (type !== 'transfer' || walletId !== potId) await updateSettings({ lastUsedWalletId: walletId, lastLogType: type });
+      if (!editing) await updateSettings(walletId === potId ? { lastLogType: type } : { lastUsedWalletId: walletId, lastLogType: type });
       if (navigator.vibrate) navigator.vibrate(8);
       if (again) {
         setAmount('');
@@ -176,7 +175,11 @@ export function QuickLog({ preset }: { preset: QuickLogPreset }) {
   const [whole, dec] = amount.split('.');
   const shown = (whole ? Number(whole).toLocaleString('en-PH') : '0') + (dec !== undefined ? '.' + dec : '');
 
-  const linkText = editing?.loanPaymentId
+  const linkText = split
+    ? editing.notMine !== undefined
+      ? 'This is a split bill. Only your share counts as spending, and changing the amount changes your share.'
+      : "This is a split bill. Changing it doesn't change what friends owe you."
+    : editing?.loanPaymentId
     ? 'This is a loan payment. Changing it also updates the loan.'
     : editing?.utangId
       ? 'This settles an utang. Changing it also updates the utang.'
@@ -313,7 +316,7 @@ export function QuickLog({ preset }: { preset: QuickLogPreset }) {
               const emoney = activeWallets.filter((w) => w.kind === 'emoney').slice(0, 2);
               const presets = [
                 ...(cash ? emoney.map((e) => ({ label: `Cash in to ${e.name}`, from: cash.id, to: e.id })) : []),
-                ...(potId ? [{ label: 'Set aside for bills', from: walletId === potId ? firstNonPot : walletId, to: potId }] : [])
+                ...(potId ? [{ label: 'Set aside for bills', from: walletId === potId ? defaultWalletId : walletId, to: potId }] : [])
               ];
               return presets.map((p) => (
                 <Chip
@@ -426,7 +429,11 @@ export function QuickLog({ preset }: { preset: QuickLogPreset }) {
           />
         </div>
       </div>
-      {date !== today && <p className="mt-2 px-1 text-[0.8125rem] text-ink-2">Logging for {fmtDate(date, 'EEEE, d MMMM yyyy')}</p>}
+      {date !== today && (
+        <p className="mt-2 px-1 text-[0.8125rem] text-ink-2">
+          Logging for {fmtDate(date, 'EEEE, d MMMM yyyy')}.{date > today && ' Your balance changes on that day.'}
+        </p>
+      )}
     </Sheet>
   );
 }

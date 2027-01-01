@@ -17,6 +17,8 @@ interface Ctx {
   wallet: (id?: string) => Wallet | undefined;
   category: (id?: string) => Category | undefined;
   activeWallets: Wallet[];
+  /** The wallet to preselect: the last one used, as long as it is still in use and is not For bills. */
+  defaultWalletId: string;
 }
 
 const DataCtx = createContext<Ctx | null>(null);
@@ -86,7 +88,8 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
       try {
         if (d.autoDue.length) {
           const logged = await runAutoLog(d.autoDue);
-          if (logged.length === 1) useUI.getState().toast(`Logged ${logged[0].name} ${formatMoney(logged[0].amount, { hideZeroCents: true })}`);
+          const amount = (c: number) => (data.settings.hideBalances ? '' : ` ${formatMoney(c, { hideZeroCents: true })}`);
+          if (logged.length === 1) useUI.getState().toast(`Logged ${logged[0].name}${amount(logged[0].amount)}`);
           else if (logged.length > 1) useUI.getState().toast(`Logged ${logged.length} recurring costs`);
           return;
         }
@@ -112,13 +115,17 @@ export function DataProvider({ children, fallback }: { children: ReactNode; fall
     if (!data || !d) return null;
     const wm = new Map(data.wallets.map((w) => [w.id, w]));
     const cm = new Map(data.categories.map((c) => [c.id, c]));
+    const activeWallets = data.wallets.filter((w) => !w.archived).sort((a, b) => a.sortOrder - b.sortOrder);
+    const spending = activeWallets.filter((w) => w.kind !== 'bills_pot');
+    const preselect = spending.find((w) => w.id === data.settings.lastUsedWalletId) ?? spending[0] ?? activeWallets[0];
     return {
       data,
       d,
       today,
       wallet: (id) => (id ? wm.get(id) : undefined),
       category: (id) => (id ? cm.get(id) : undefined),
-      activeWallets: data.wallets.filter((w) => !w.archived).sort((a, b) => a.sortOrder - b.sortOrder)
+      activeWallets,
+      defaultWalletId: preselect?.id ?? ''
     };
   }, [data, d, today]);
 

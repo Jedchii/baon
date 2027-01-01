@@ -51,7 +51,7 @@ export function loanTotal(loan: Loan): Centavos {
 }
 
 export function loanPaid(loan: Loan): Centavos {
-  return loan.installments.filter(isPaid).reduce((s, i) => s + i.amount + (i.lateFeeApplied ?? 0), 0);
+  return loan.installments.filter(isPaid).reduce((s, i) => s + (i.paidAmount ?? i.amount + (i.lateFeeApplied ?? 0)), 0);
 }
 
 export function loanRemaining(loan: Loan): Centavos {

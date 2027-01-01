@@ -13,7 +13,7 @@ import { centsToInput, parseMoneyInput } from '../../lib/money';
 const COLORS: WalletColor[] = ['mint', 'blue', 'teal', 'lavender', 'pink', 'sky', 'lime', 'coral', 'slate'];
 
 function WalletForm({ existing, onClose }: { existing?: Wallet; onClose: () => void }) {
-  const { data, today } = useData();
+  const { data, today, d } = useData();
   const toast = useUI((s) => s.toast);
   const isPot = existing?.kind === 'bills_pot';
   const [name, setName] = useState(existing?.name ?? '');
@@ -23,6 +23,7 @@ function WalletForm({ existing, onClose }: { existing?: Wallet; onClose: () => v
   const [openingDate, setOpeningDate] = useState(existing?.openingDate ?? today);
   const [archived, setArchived] = useState(existing?.archived ?? false);
   const [err, setErr] = useState('');
+  const balance = existing ? d.totals.balances.get(existing.id) ?? 0 : 0;
   const save = async () => {
     if (!name.trim()) return setErr('Give it a name');
     const ob = opening.trim() ? parseMoneyInput(opening.replace(/^-/, '')) : 0;
@@ -47,7 +48,7 @@ function WalletForm({ existing, onClose }: { existing?: Wallet; onClose: () => v
     onClose();
     try {
       const { archived: arch, undo } = await removeWallet(existing.id);
-      toast(arch ? `${existing.name} archived. It has entries, so it's kept for history.` : `${existing.name} removed`, async () => {
+      toast(arch ? `${existing.name} archived, since it has history.${balance !== 0 ? ' Its balance no longer counts in your total.' : ''}` : `${existing.name} removed`, async () => {
         await undo();
         toast('Undone');
       });
@@ -111,11 +112,16 @@ function WalletForm({ existing, onClose }: { existing?: Wallet; onClose: () => v
           </div>
         </div>
         <MoneyField label="Starting balance" value={opening} onChange={setOpening} hint="What was in it when you started using Baon. Balances are worked out from here." />
-        <Field label="As of" type="date" value={openingDate} onChange={(e) => setOpeningDate(e.target.value)} />
+        <Field label="As of" type="date" value={openingDate} onChange={(e) => e.target.value && setOpeningDate(e.target.value)} />
         {existing && !isPot && (
           <ul className="m-0 list-none rounded-[20px] bg-surface px-4">
             <Toggle label="Archived" sub="Hidden from lists. Its entries stay in history." checked={archived} onChange={setArchived} />
           </ul>
+        )}
+        {archived && !existing?.archived && balance !== 0 && (
+          <p role="status" className="rounded-2xl bg-surface-2 p-3 text-[0.9375rem]">
+            {existing?.name} still has <Amount value={balance} />. Archiving takes that out of your total. If you still have the money, transfer it to another wallet first.
+          </p>
         )}
       </div>
     </Sheet>

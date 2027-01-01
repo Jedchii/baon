@@ -1,10 +1,11 @@
 import { daysBetween } from '../lib/dates';
 import { computeTotals, goalReserves } from './balances';
 import type { BadgeContext } from './badges';
+import { backupDue } from './backupNudge';
 import { estimateIncome } from './income';
 import { onTimeStreak } from './loans';
 import { plan as makePlan } from './planner';
-import { dailyEssentialsOn, dueOccurrences, isDailyKind } from './recurring';
+import { dailyEssentialsOn, dueOccurrences, isDailyKind, logsItself } from './recurring';
 import { safeToSpend } from './safeToSpend';
 import { loggingStreak, underBudgetStreak } from './streaks';
 import { allTips, tipsForWeek, weekKey } from './tips';
@@ -15,7 +16,7 @@ export type Derived = ReturnType<typeof derive>;
 
 /** Everything the screens show, worked out from the stored data for one day. */
 export function derive(data: AppData, today: LocalDate) {
-  const totals = computeTotals(data.wallets, data.transactions, data.goals, data.goalMoves);
+  const totals = computeTotals(data.wallets, data.transactions, data.goals, data.goalMoves, today);
   const income = estimateIncome(data.transactions, data.categories, today);
   const plan = makePlan(data, today, totals.billsPot, totals.spendable, income.avgDaily);
   const safe = safeToSpend(data, today, totals.spendable, totals.billsPotId, plan);
@@ -26,8 +27,8 @@ export function derive(data: AppData, today: LocalDate) {
   const onTime = onTimeStreak(data.loans);
   const utang = utangSummary(data.utang);
   const nonDaily = data.recurring.filter((r) => r.active && !isDailyKind(r));
-  const pendingRecurring = dueOccurrences(nonDaily.filter((r) => !r.autoLog), data.transactions, data.recurringSkips, today);
-  const autoDue = dueOccurrences(nonDaily.filter((r) => r.autoLog), data.transactions, data.recurringSkips, today);
+  const pendingRecurring = dueOccurrences(nonDaily.filter((r) => !logsItself(r, data.wallets)), data.transactions, data.recurringSkips, today);
+  const autoDue = dueOccurrences(nonDaily.filter((r) => logsItself(r, data.wallets)), data.transactions, data.recurringSkips, today);
   const dailyToday = data.recurring.filter(
     (r) => r.active && isDailyKind(r) && dailyEssentialsOn([r], today) > 0 && !data.transactions.some((t) => t.recurringId === r.id && t.date === today)
   );
@@ -53,6 +54,7 @@ export function derive(data: AppData, today: LocalDate) {
     alerts,
     tips,
     tipWeek: key,
+    backup: backupDue(data, today),
     badgeCtx
   };
 }

@@ -8,8 +8,9 @@ import { Sheet } from '../../components/ui/Sheet';
 import { Button, DateTile, Group, Page, Row, Segmented } from '../../components/ui/ui';
 import { updateSettings } from '../../data/repos/setup';
 import { incomeOf, spendingOf } from '../../domain/balances';
-import { isOverdue } from '../../domain/loans';
-import { occurrences } from '../../domain/recurring';
+import { amountDueNow, isOverdue } from '../../domain/loans';
+import { occurrenceOf, occurrences } from '../../domain/recurring';
+import { utangRemaining } from '../../domain/utang';
 import { addDays, addMonths, endOfMonth, fmtDate, startOfMonth, startOfWeek } from '../../lib/dates';
 import { TxRow } from '../shared/TxRow';
 
@@ -34,7 +35,7 @@ function useDueByDay(from: string, to: string) {
         add(i.dueDate, {
           key: i.id,
           title: l.provider,
-          amount: i.amount,
+          amount: amountDueNow(l, i, today),
           overdue: isOverdue(i, today),
           to: `/loans/${l.id}`,
           sub: l.installments.length > 1 ? `Payment ${i.index} of ${l.installments.length}` : 'Pay in full'
@@ -44,13 +45,13 @@ function useDueByDay(from: string, to: string) {
     for (const r of data.recurring) {
       if (!r.active || r.frequency === 'daily' || r.frequency === 'weekdays') continue;
       for (const dt of occurrences(r, from, to)) {
-        const paid = data.transactions.some((t) => t.recurringId === r.id && t.date === dt);
+        const paid = data.transactions.some((t) => t.recurringId === r.id && occurrenceOf(t) === dt) || data.recurringSkips.some((s) => s.recurringId === r.id && s.date === dt);
         if (!paid && dt >= today) add(dt, { key: r.id + dt, title: r.name, amount: r.amount, overdue: false, to: '/recurring', sub: 'Recurring' });
       }
     }
     for (const u of data.utang) {
       if (u.status !== 'open' || u.direction !== 'i_owe' || !u.dueDate || u.dueDate < from || u.dueDate > to) continue;
-      add(u.dueDate, { key: u.id, title: u.person, amount: u.amount, overdue: u.dueDate < today, to: '/utang', sub: 'You owe' });
+      add(u.dueDate, { key: u.id, title: u.person, amount: utangRemaining(u), overdue: u.dueDate < today, to: '/utang', sub: 'You owe' });
     }
     return m;
   }, [data, from, to, today]);

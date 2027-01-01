@@ -1,5 +1,5 @@
-import { addDays, daysBetween } from '../lib/dates';
-import type { Category, Centavos, IncomeInterval, LocalDate, Transaction } from './types';
+import { addDays, daysBetween, toLocalDate } from '../lib/dates';
+import type { Category, Centavos, IncomeInterval, IncomeProfile, LocalDate, Transaction } from './types';
 
 export interface IncomeEstimate {
   avgDaily: Centavos;
@@ -67,17 +67,50 @@ export function incomeGap(income: Transaction[], interval: IncomeInterval | unde
   return Math.max(1, Math.round(avg));
 }
 
-/** Days until the next money is expected, at least 1. */
-export function daysUntilNextIncome(
-  income: Transaction[],
-  interval: IncomeInterval | undefined,
-  today: LocalDate
-): { days: number; gap: number; lastIncome?: LocalDate } {
+/** When the allowance is late, stretch what is left over this many days. */
+const LATE_DAYS = 3;
+/** Forget a planned date this long after it passes. */
+const PLANNED_GRACE_DAYS = 14;
+
+export interface NextIncome {
+  days: number;
+  gap: number;
+  lastIncome?: LocalDate;
+  /** It was expected by now and has not been logged. */
+  late: boolean;
+  /** The days come from a date the person set. */
+  planned: boolean;
+}
+
+/** Allowance entries when there are recent ones, so a small gift does not restart the count. */
+export function allowanceOnly(income: Transaction[], categories: Category[], since: LocalDate): Transaction[] {
+  const ids = new Set(categories.filter((c) => c.type === 'income' && /allowance/i.test(c.name)).map((c) => c.id));
+  const only = income.filter((t) => t.categoryId && ids.has(t.categoryId));
+  return only.some((t) => t.date >= since) ? only : income;
+}
+
+/** Days until the next allowance: the date the person set if there is one, else their usual rhythm. */
+export function nextAllowance(income: Transaction[], categories: Category[], profile: IncomeProfile, today: LocalDate): NextIncome {
+  const past = income.filter((t) => t.date <= today);
+  const interval = profile.usualInterval;
+  const gap = incomeGap(past, interval, today);
+  const rhythm = interval && interval !== 'irregular' ? allowanceOnly(past, categories, addDays(today, -2 * Math.max(7, gap))) : past;
+  const usual = daysUntilNextIncome(rhythm, interval, today);
+  const { nextDate, nextDateSetAt } = profile;
+  if (!nextDate || !nextDateSetAt || nextDate < addDays(today, -PLANNED_GRACE_DAYS)) return usual;
+  const setOn = toLocalDate(new Date(nextDateSetAt));
+  const arrived = allowanceOnly(past, categories, '').some((t) => t.createdAt > nextDateSetAt && t.date >= setOn);
+  if (arrived) return usual;
+  if (nextDate > today) return { ...usual, days: daysBetween(today, nextDate), late: false, planned: true };
+  return { ...usual, days: Math.min(gap, LATE_DAYS), late: true, planned: true };
+}
+
+/** Days until the next money is expected, at least 1. If it is late, a few more days so the money lasts. */
+export function daysUntilNextIncome(income: Transaction[], interval: IncomeInterval | undefined, today: LocalDate): NextIncome {
   const gap = incomeGap(income, interval, today);
   const last = income.filter((t) => t.date <= today).reduce<LocalDate | undefined>((m, t) => (!m || t.date > m ? t.date : m), undefined);
-  if (!last) return { days: Math.min(gap, 7), gap };
-  const since = daysBetween(last, today);
-  let days = gap - since;
-  if (days < 1) days = 1;
-  return { days: Math.min(days, gap), gap, lastIncome: last };
+  if (!last) return { days: Math.min(gap, 7), gap, late: false, planned: false };
+  const left = gap - daysBetween(last, today);
+  const late = left < 1 && gap > 1;
+  return { days: late ? Math.min(gap, LATE_DAYS) : Math.max(1, left), gap, lastIncome: last, late, planned: false };
 }

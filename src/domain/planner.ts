@@ -1,6 +1,6 @@
 import { addDays, daysBetween } from '../lib/dates';
 import { amountDueNow, isOverdue, nextUnpaid } from './loans';
-import { dueOccurrences, isDailyKind, monthlyCost, upcomingOccurrences } from './recurring';
+import { dueOccurrences, isDailyKind, logsItself, monthlyCost, upcomingOccurrences } from './recurring';
 import { utangRemaining } from './utang';
 import type { AppData, Centavos, ID, LocalDate } from './types';
 
@@ -61,7 +61,7 @@ export function buildObligations(data: AppData, today: LocalDate, horizonDays: n
   }
   const recurring = data.recurring.filter((r) => r.active && !isDailyKind(r));
   const pending = [
-    ...dueOccurrences(recurring.filter((r) => !r.autoLog), data.transactions, data.recurringSkips, today),
+    ...dueOccurrences(recurring.filter((r) => !logsItself(r, data.wallets)), data.transactions, data.recurringSkips, today),
     ...upcomingOccurrences(recurring, today, horizonEnd)
   ];
   for (const p of pending) {

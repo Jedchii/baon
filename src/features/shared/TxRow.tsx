@@ -6,6 +6,7 @@ import { Amount } from '../../components/ui/Amount';
 import { Icon } from '../../components/ui/Icon';
 import { Well } from '../../components/ui/ui';
 import { deleteTransaction } from '../../data/repos/transactions';
+import { spendingOf } from '../../domain/balances';
 import type { Transaction } from '../../domain/types';
 
 export function useTxText() {
@@ -29,7 +30,7 @@ export function useTxText() {
             : t.source
               ? `From ${t.source}`
               : t.note || cat?.name || 'Money in',
-        sub: `${cat?.name ?? 'Income'}, into ${w?.name ?? 'wallet'}`,
+        sub: `${t.notMine ? 'Split bill' : cat?.name ?? 'Income'}, into ${w?.name ?? 'wallet'}`,
         icon: cat?.icon ?? 'wallet'
       };
     }
@@ -105,8 +106,15 @@ export function TxRow({ t, showDate }: { t: Transaction; showDate?: string }) {
             {text.sub}
           </span>
         </span>
-        <span className={`num text-[1.0625rem] ${t.type === 'income' ? 'text-income-text' : ''}`}>
-          {t.type === 'income' ? <Amount value={t.amount} signed /> : t.type === 'expense' ? <Amount value={t.amount} negative /> : <Amount value={t.amount} />}
+        <span className="text-right">
+          <span className={`num block text-[1.0625rem] ${t.type === 'income' ? 'text-income-text' : ''}`}>
+            {t.type === 'income' ? <Amount value={t.amount} signed /> : t.type === 'expense' ? <Amount value={t.amount} negative /> : <Amount value={t.amount} />}
+          </span>
+          {t.type === 'expense' && !!t.notMine && (
+            <span className="block text-[0.8125rem] text-ink-2">
+              your share <Amount value={spendingOf(t)} />
+            </span>
+          )}
         </span>
       </button>
     </li>
